@@ -249,23 +249,29 @@
     <div class="grid" id="cal-grid"></div>
   </div>
 
-  <div class="hint">tap a day to mark it &nbsp;·&nbsp; data saves in browser</div>
+  <div class="hint">tap a day to mark it &nbsp;·&nbsp; data saves locally</div>
 
 </div>
 
 <script>
-const STORAGE_KEY = 'streak_healthy_eating_v1';
 const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 
 let marked = {};
 let viewY, viewM;
 
-function load() {
-  try { marked = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); } catch(e) { marked = {}; }
+async function load() {
+  try {
+    const res = await fetch('/api/data');
+    marked = await res.json();
+  } catch(e) { marked = {}; }
 }
 
 function save() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(marked));
+  fetch('/api/data', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(marked)
+  });
 }
 
 function key(y, m, d) {
@@ -382,8 +388,8 @@ function render() {
   }
 }
 
-function init() {
-  load();
+async function init() {
+  await load();
   const now = new Date();
   viewY = now.getFullYear();
   viewM = now.getMonth();
