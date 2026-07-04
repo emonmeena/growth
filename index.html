@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Streak — Gym Days</title>
+<title>Streak — Daily Trackers</title>
 <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Serif+Display&display=swap" rel="stylesheet">
 <style>
   :root {
@@ -12,9 +12,6 @@
     --ink: #1C1917;
     --ink-muted: #78716C;
     --ink-faint: #D6D3CD;
-    --cross: #3B6D11;
-    --cross-bg: #EAF3DE;
-    --cross-border: #97C459;
     --today-ring: #1C1917;
     --radius: 8px;
   }
@@ -58,12 +55,33 @@
     text-transform: uppercase;
   }
 
+  /* ── trackers ── */
+  .tracker {
+    margin-bottom: 2.75rem;
+    --mark: #3B6D11;
+    --mark-bg: #EAF3DE;
+    --mark-border: #97C459;
+  }
+
+  .tracker.customers {
+    --mark: #B45309;
+    --mark-bg: #FCEFDF;
+    --mark-border: #E4B268;
+  }
+
+  .tracker-title {
+    font-family: 'DM Serif Display', serif;
+    font-size: 20px;
+    color: var(--ink);
+    margin-bottom: 0.9rem;
+  }
+
   /* ── stats ── */
   .stats {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
     gap: 8px;
-    margin-bottom: 1.75rem;
+    margin-bottom: 1.25rem;
   }
 
   .stat {
@@ -187,8 +205,8 @@
   }
 
   .day.marked {
-    background: var(--cross-bg);
-    border-color: var(--cross-border);
+    background: var(--mark-bg);
+    border-color: var(--mark-border);
   }
 
   .day.marked .day-num { display: none; }
@@ -197,6 +215,12 @@
     display: none;
     width: 52%;
     height: 52%;
+  }
+
+  .cross-svg line {
+    stroke: var(--mark);
+    stroke-width: 2.5;
+    stroke-linecap: round;
   }
 
   .day.marked .cross-svg { display: block; }
@@ -208,7 +232,7 @@
     color: var(--ink-muted);
     letter-spacing: 0.06em;
     text-transform: uppercase;
-    margin-top: 1.25rem;
+    margin-top: 0.25rem;
   }
 </style>
 </head>
@@ -217,64 +241,43 @@
 
   <div class="top">
     <div class="app-name">Streak.</div>
-    <div class="app-sub">Gym Days</div>
+    <div class="app-sub">Daily Trackers</div>
   </div>
 
-  <div class="stats">
-    <div class="stat">
-      <div class="stat-num" id="cur-streak">0</div>
-      <div class="stat-label">Current</div>
-    </div>
-    <div class="stat">
-      <div class="stat-num" id="best-streak">0</div>
-      <div class="stat-label">Best</div>
-    </div>
-    <div class="stat">
-      <div class="stat-num" id="month-ct">0</div>
-      <div class="stat-label">This month</div>
-    </div>
-    <div class="stat">
-      <div class="stat-num" id="total-ct">0</div>
-      <div class="stat-label">Total</div>
-    </div>
-  </div>
+  <div id="trackers"></div>
 
-  <div class="month-nav">
-    <button class="nav-btn" id="prev">&#8592;</button>
-    <div class="month-label" id="month-label">Month Year</div>
-    <button class="nav-btn" id="next">&#8594;</button>
-  </div>
-
-  <div class="cal-paper">
-    <div class="weekdays">
-      <div class="wd">Sun</div><div class="wd">Mon</div><div class="wd">Tue</div>
-      <div class="wd">Wed</div><div class="wd">Thu</div><div class="wd">Fri</div><div class="wd">Sat</div>
-    </div>
-    <div class="grid" id="cal-grid"></div>
-  </div>
-
-  <div class="hint">tap a day to mark it &nbsp;·&nbsp; data saves locally</div>
+  <div class="hint">tap a day to mark it &nbsp;·&nbsp; data syncs to cloud</div>
 
 </div>
 
 <script>
 const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 
-let marked = {};
-let viewY, viewM;
+const TRACKERS = [
+  { key: 'customers', title: 'Customers Closed', cls: 'customers' },
+  { key: 'gym',       title: 'Gym Days',         cls: 'gym' },
+];
+
+let db = { customers: {}, gym: {} };
 
 async function load() {
   try {
     const res = await fetch('/api/data');
-    marked = await res.json();
-  } catch(e) { marked = {}; }
+    const data = await res.json();
+    if (data && (data.gym || data.customers)) {
+      db = { customers: data.customers || {}, gym: data.gym || {} };
+    } else if (data && Object.keys(data).length) {
+      // migrate old flat shape: everything so far was gym days
+      db = { customers: {}, gym: data };
+    }
+  } catch(e) {}
 }
 
 function save() {
   fetch('/api/data', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(marked)
+    body: JSON.stringify(db)
   });
 }
 
@@ -282,7 +285,7 @@ function key(y, m, d) {
   return `${y}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
 }
 
-function calcStreaks() {
+function calcStreaks(marked) {
   const today = new Date();
   today.setHours(0,0,0,0);
 
@@ -312,109 +315,139 @@ function calcStreaks() {
   return { cur, best };
 }
 
-function render() {
-  const today = new Date();
-  today.setHours(0,0,0,0);
+function createTracker(cfg, container) {
+  const now = new Date();
+  const state = { viewY: now.getFullYear(), viewM: now.getMonth() };
 
-  document.getElementById('month-label').textContent = `${MONTHS[viewM]} ${viewY}`;
+  const root = document.createElement('div');
+  root.className = `tracker ${cfg.cls}`;
+  root.innerHTML = `
+    <div class="tracker-title">${cfg.title}</div>
+    <div class="stats">
+      <div class="stat"><div class="stat-num" data-stat="cur">0</div><div class="stat-label">Current</div></div>
+      <div class="stat"><div class="stat-num" data-stat="best">0</div><div class="stat-label">Best</div></div>
+      <div class="stat"><div class="stat-num" data-stat="month">0</div><div class="stat-label">This month</div></div>
+      <div class="stat"><div class="stat-num" data-stat="total">0</div><div class="stat-label">Total</div></div>
+    </div>
+    <div class="month-nav">
+      <button class="nav-btn prev">&#8592;</button>
+      <div class="month-label">Month Year</div>
+      <button class="nav-btn next">&#8594;</button>
+    </div>
+    <div class="cal-paper">
+      <div class="weekdays">
+        <div class="wd">Sun</div><div class="wd">Mon</div><div class="wd">Tue</div>
+        <div class="wd">Wed</div><div class="wd">Thu</div><div class="wd">Fri</div><div class="wd">Sat</div>
+      </div>
+      <div class="grid"></div>
+    </div>
+  `;
+  container.appendChild(root);
+  const el = sel => root.querySelector(sel);
 
-  // nav limits
-  const isCurrentMonth = (viewY === today.getFullYear() && viewM === today.getMonth());
-  document.getElementById('next').disabled = isCurrentMonth;
+  function render() {
+    const marked = db[cfg.key];
+    const today = new Date();
+    today.setHours(0,0,0,0);
 
-  // month count
-  const daysInMonth = new Date(viewY, viewM+1, 0).getDate();
-  let monthCt = 0;
-  for (let d = 1; d <= daysInMonth; d++) {
-    if (marked[key(viewY, viewM, d)]) monthCt++;
-  }
+    el('.month-label').textContent = `${MONTHS[state.viewM]} ${state.viewY}`;
 
-  const { cur, best } = calcStreaks();
-  const total = Object.keys(marked).filter(k => marked[k]).length;
-  document.getElementById('cur-streak').textContent = cur;
-  document.getElementById('best-streak').textContent = best;
-  document.getElementById('month-ct').textContent = monthCt;
-  document.getElementById('total-ct').textContent = total;
+    // nav limits
+    const isCurrentMonth = (state.viewY === today.getFullYear() && state.viewM === today.getMonth());
+    el('.next').disabled = isCurrentMonth;
 
-  const grid = document.getElementById('cal-grid');
-  grid.innerHTML = '';
-
-  const firstDay = new Date(viewY, viewM, 1).getDay();
-  for (let i = 0; i < firstDay; i++) {
-    const e = document.createElement('div');
-    e.className = 'day empty';
-    grid.appendChild(e);
-  }
-
-  for (let d = 1; d <= daysInMonth; d++) {
-    const cell = document.createElement('div');
-    const k = key(viewY, viewM, d);
-    const thisDate = new Date(viewY, viewM, d);
-    thisDate.setHours(0,0,0,0);
-    const isToday = thisDate.getTime() === today.getTime();
-    const isFuture = thisDate > today;
-    const isMarked = !!marked[k];
-
-    let cls = 'day';
-    if (isToday) cls += ' today';
-    if (isFuture) cls += ' future';
-    if (isMarked) cls += ' marked';
-    cell.className = cls;
-
-    const num = document.createElement('span');
-    num.className = 'day-num';
-    num.textContent = d;
-    cell.appendChild(num);
-
-    const crossSVG = document.createElementNS('http://www.w3.org/2000/svg','svg');
-    crossSVG.setAttribute('viewBox','0 0 24 24');
-    crossSVG.setAttribute('fill','none');
-    crossSVG.classList.add('cross-svg');
-    const l1 = document.createElementNS('http://www.w3.org/2000/svg','line');
-    l1.setAttribute('x1','4'); l1.setAttribute('y1','4');
-    l1.setAttribute('x2','20'); l1.setAttribute('y2','20');
-    l1.setAttribute('stroke','#3B6D11'); l1.setAttribute('stroke-width','2.5'); l1.setAttribute('stroke-linecap','round');
-    const l2 = document.createElementNS('http://www.w3.org/2000/svg','line');
-    l2.setAttribute('x1','20'); l2.setAttribute('y1','4');
-    l2.setAttribute('x2','4'); l2.setAttribute('y2','20');
-    l2.setAttribute('stroke','#3B6D11'); l2.setAttribute('stroke-width','2.5'); l2.setAttribute('stroke-linecap','round');
-    crossSVG.appendChild(l1); crossSVG.appendChild(l2);
-    cell.appendChild(crossSVG);
-
-    if (!isFuture) {
-      cell.addEventListener('click', () => {
-        marked[k] = !marked[k];
-        if (!marked[k]) delete marked[k];
-        save();
-        render();
-      });
+    // month count
+    const daysInMonth = new Date(state.viewY, state.viewM+1, 0).getDate();
+    let monthCt = 0;
+    for (let d = 1; d <= daysInMonth; d++) {
+      if (marked[key(state.viewY, state.viewM, d)]) monthCt++;
     }
 
-    grid.appendChild(cell);
+    const { cur, best } = calcStreaks(marked);
+    const total = Object.keys(marked).filter(k => marked[k]).length;
+    el('[data-stat="cur"]').textContent = cur;
+    el('[data-stat="best"]').textContent = best;
+    el('[data-stat="month"]').textContent = monthCt;
+    el('[data-stat="total"]').textContent = total;
+
+    const grid = el('.grid');
+    grid.innerHTML = '';
+
+    const firstDay = new Date(state.viewY, state.viewM, 1).getDay();
+    for (let i = 0; i < firstDay; i++) {
+      const e = document.createElement('div');
+      e.className = 'day empty';
+      grid.appendChild(e);
+    }
+
+    for (let d = 1; d <= daysInMonth; d++) {
+      const cell = document.createElement('div');
+      const k = key(state.viewY, state.viewM, d);
+      const thisDate = new Date(state.viewY, state.viewM, d);
+      thisDate.setHours(0,0,0,0);
+      const isToday = thisDate.getTime() === today.getTime();
+      const isFuture = thisDate > today;
+      const isMarked = !!marked[k];
+
+      let cls = 'day';
+      if (isToday) cls += ' today';
+      if (isFuture) cls += ' future';
+      if (isMarked) cls += ' marked';
+      cell.className = cls;
+
+      const num = document.createElement('span');
+      num.className = 'day-num';
+      num.textContent = d;
+      cell.appendChild(num);
+
+      const crossSVG = document.createElementNS('http://www.w3.org/2000/svg','svg');
+      crossSVG.setAttribute('viewBox','0 0 24 24');
+      crossSVG.setAttribute('fill','none');
+      crossSVG.classList.add('cross-svg');
+      const l1 = document.createElementNS('http://www.w3.org/2000/svg','line');
+      l1.setAttribute('x1','4'); l1.setAttribute('y1','4');
+      l1.setAttribute('x2','20'); l1.setAttribute('y2','20');
+      const l2 = document.createElementNS('http://www.w3.org/2000/svg','line');
+      l2.setAttribute('x1','20'); l2.setAttribute('y1','4');
+      l2.setAttribute('x2','4'); l2.setAttribute('y2','20');
+      crossSVG.appendChild(l1); crossSVG.appendChild(l2);
+      cell.appendChild(crossSVG);
+
+      if (!isFuture) {
+        cell.addEventListener('click', () => {
+          marked[k] = !marked[k];
+          if (!marked[k]) delete marked[k];
+          save();
+          render();
+        });
+      }
+
+      grid.appendChild(cell);
+    }
   }
+
+  el('.prev').addEventListener('click', () => {
+    state.viewM--;
+    if (state.viewM < 0) { state.viewM = 11; state.viewY--; }
+    render();
+  });
+
+  el('.next').addEventListener('click', () => {
+    const now = new Date();
+    if (state.viewY < now.getFullYear() || (state.viewY === now.getFullYear() && state.viewM < now.getMonth())) {
+      state.viewM++;
+      if (state.viewM > 11) { state.viewM = 0; state.viewY++; }
+      render();
+    }
+  });
+
+  return { render };
 }
 
 async function init() {
   await load();
-  const now = new Date();
-  viewY = now.getFullYear();
-  viewM = now.getMonth();
-  render();
-
-  document.getElementById('prev').addEventListener('click', () => {
-    viewM--;
-    if (viewM < 0) { viewM = 11; viewY--; }
-    render();
-  });
-
-  document.getElementById('next').addEventListener('click', () => {
-    const now = new Date();
-    if (viewY < now.getFullYear() || (viewY === now.getFullYear() && viewM < now.getMonth())) {
-      viewM++;
-      if (viewM > 11) { viewM = 0; viewY++; }
-      render();
-    }
-  });
+  const container = document.getElementById('trackers');
+  TRACKERS.forEach(cfg => createTracker(cfg, container).render());
 }
 
 init();
