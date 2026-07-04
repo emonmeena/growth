@@ -64,9 +64,9 @@
   }
 
   .tracker.customers {
-    --mark: #B45309;
-    --mark-bg: #FCEFDF;
-    --mark-border: #E4B268;
+    --mark: #1E90FF;
+    --mark-bg: #E5F1FE;
+    --mark-border: #8FC3F7;
   }
 
   .tracker-title {
@@ -147,6 +147,63 @@
     padding: 1.25rem;
   }
 
+  /* ── growth curve ── */
+  .curve-paper {
+    background: var(--paper);
+    border: 1px solid var(--ink-faint);
+    border-radius: 12px;
+    padding: 1rem 1rem 0.75rem;
+    margin-top: 8px;
+  }
+
+  .curve-label {
+    font-size: 10px;
+    color: var(--ink-muted);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    margin-bottom: 6px;
+  }
+
+  .curve-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  .curve-line {
+    fill: none;
+    stroke: #1E90FF;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .curve-area {
+    fill: #1E90FF;
+    opacity: 0.08;
+    stroke: none;
+  }
+
+  .curve-dot { fill: #1E90FF; }
+
+  .curve-grid {
+    stroke: #ECE8E1;
+    stroke-width: 1;
+  }
+
+  .curve-txt {
+    fill: var(--ink-muted);
+    font-family: 'DM Mono', monospace;
+    font-size: 9px;
+  }
+
+  .curve-val {
+    fill: #1E90FF;
+    font-family: 'DM Mono', monospace;
+    font-size: 10px;
+    font-weight: 500;
+  }
+
   .weekdays {
     display: grid;
     grid-template-columns: repeat(7, 1fr);
@@ -225,6 +282,15 @@
 
   .day.marked .cross-svg { display: block; }
 
+  .day-count {
+    display: none;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--mark);
+  }
+
+  .day.marked .day-count { display: block; }
+
   /* ── footer ── */
   .hint {
     text-align: center;
@@ -254,8 +320,8 @@
 const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 
 const TRACKERS = [
-  { key: 'customers', title: 'Customers Closed', cls: 'customers' },
-  { key: 'gym',       title: 'Gym Days',         cls: 'gym' },
+  { key: 'customers', title: 'Customers Closed', cls: 'customers', mode: 'count', curve: true },
+  { key: 'gym',       title: 'Gym Days',         cls: 'gym',       mode: 'binary', curve: false },
 ];
 
 let db = { customers: {}, gym: {} };
@@ -283,6 +349,11 @@ function save() {
 
 function key(y, m, d) {
   return `${y}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+}
+
+// a day's value: counts store numbers, binary marks store true (worth 1)
+function valOf(v) {
+  return typeof v === 'number' ? v : (v ? 1 : 0);
 }
 
 function calcStreaks(marked) {
@@ -315,6 +386,81 @@ function calcStreaks(marked) {
   return { cur, best };
 }
 
+function renderCurve(marked, svg) {
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  svg.innerHTML = '';
+
+  const W = 406, H = 170, L = 30, R = 12, T = 12, B = 20;
+
+  const mkEl = (tag, attrs, text) => {
+    const e = document.createElementNS(SVGNS, tag);
+    for (const a in attrs) e.setAttribute(a, attrs[a]);
+    if (text !== undefined) e.textContent = text;
+    svg.appendChild(e);
+    return e;
+  };
+
+  const days = Object.keys(marked).filter(k => marked[k]).sort();
+  if (!days.length) {
+    mkEl('text', { x: W/2, y: H/2, 'text-anchor': 'middle', class: 'curve-txt' }, 'no data yet');
+    return;
+  }
+
+  // daily values, one bar per day from first mark to today
+  const today = new Date();
+  today.setHours(0,0,0,0);
+  const start = new Date(days[0] + 'T00:00:00');
+  const vals = [];
+  for (let d = new Date(start); d <= today; d.setDate(d.getDate()+1)) {
+    vals.push(valOf(marked[key(d.getFullYear(), d.getMonth(), d.getDate())]));
+  }
+
+  const n = vals.length;
+  const maxV = Math.max(...vals, 1);
+  const span = W - L - R;
+  const slot = i => L + (i + 0.5) * span / n;
+  const y = v => (H-B) - v * (H-T-B) / maxV;
+
+  const fmtDate = i => {
+    const d = new Date(start);
+    d.setDate(d.getDate() + i);
+    return `${d.getDate()} ${MONTHS[d.getMonth()].slice(0,3)}`;
+  };
+
+  // gridlines + value labels
+  const ticks = maxV >= 2 ? [0, Math.round(maxV/2), maxV] : [0, maxV];
+  for (const v of ticks) {
+    mkEl('line', { x1: L, y1: y(v), x2: W-R, y2: y(v), class: 'curve-grid' });
+    mkEl('text', { x: L-5, y: y(v)+3, 'text-anchor': 'end', class: 'curve-txt' }, v);
+  }
+
+  // daily line with soft area fill
+  if (n === 1) {
+    mkEl('circle', { cx: slot(0), cy: y(vals[0]), r: 3, class: 'curve-dot' });
+  } else {
+    const lineD = vals.map((v,i) => `${i ? 'L' : 'M'}${slot(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+    mkEl('path', { d: `${lineD} L${slot(n-1).toFixed(1)},${H-B} L${slot(0).toFixed(1)},${H-B} Z`, class: 'curve-area' });
+    mkEl('path', { d: lineD, class: 'curve-line' });
+    mkEl('circle', { cx: slot(n-1), cy: y(vals[n-1]), r: 3, class: 'curve-dot' });
+  }
+
+  // date labels: first mark, midpoint, today
+  mkEl('text', { x: L, y: H-6, 'text-anchor': 'start', class: 'curve-txt' }, fmtDate(0));
+  if (n > 2) {
+    const mid = Math.floor((n-1)/2);
+    mkEl('text', { x: slot(mid), y: H-6, 'text-anchor': 'middle', class: 'curve-txt' }, fmtDate(mid));
+  }
+  if (n > 1) {
+    mkEl('text', { x: W-R, y: H-6, 'text-anchor': 'end', class: 'curve-txt' }, fmtDate(n-1));
+  }
+
+  // today's count above its bar
+  const last = vals[n-1];
+  if (last) {
+    mkEl('text', { x: slot(n-1), y: Math.max(y(last)-5, 10), 'text-anchor': 'middle', class: 'curve-val' }, last);
+  }
+}
+
 function createTracker(cfg, container) {
   const now = new Date();
   const state = { viewY: now.getFullYear(), viewM: now.getMonth() };
@@ -341,6 +487,11 @@ function createTracker(cfg, container) {
       </div>
       <div class="grid"></div>
     </div>
+    ${cfg.curve ? `
+    <div class="curve-paper">
+      <div class="curve-label">Closed per day</div>
+      <svg class="curve-svg" viewBox="0 0 406 170"></svg>
+    </div>` : ''}
   `;
   container.appendChild(root);
   const el = sel => root.querySelector(sel);
@@ -356,19 +507,21 @@ function createTracker(cfg, container) {
     const isCurrentMonth = (state.viewY === today.getFullYear() && state.viewM === today.getMonth());
     el('.next').disabled = isCurrentMonth;
 
-    // month count
+    // month count (sums customer counts in count mode; days in binary mode)
     const daysInMonth = new Date(state.viewY, state.viewM+1, 0).getDate();
     let monthCt = 0;
     for (let d = 1; d <= daysInMonth; d++) {
-      if (marked[key(state.viewY, state.viewM, d)]) monthCt++;
+      monthCt += valOf(marked[key(state.viewY, state.viewM, d)]);
     }
 
     const { cur, best } = calcStreaks(marked);
-    const total = Object.keys(marked).filter(k => marked[k]).length;
+    const total = Object.keys(marked).reduce((s, k) => s + valOf(marked[k]), 0);
     el('[data-stat="cur"]').textContent = cur;
     el('[data-stat="best"]').textContent = best;
     el('[data-stat="month"]').textContent = monthCt;
     el('[data-stat="total"]').textContent = total;
+
+    if (cfg.curve) renderCurve(marked, el('.curve-svg'));
 
     const grid = el('.grid');
     grid.innerHTML = '';
@@ -400,23 +553,39 @@ function createTracker(cfg, container) {
       num.textContent = d;
       cell.appendChild(num);
 
-      const crossSVG = document.createElementNS('http://www.w3.org/2000/svg','svg');
-      crossSVG.setAttribute('viewBox','0 0 24 24');
-      crossSVG.setAttribute('fill','none');
-      crossSVG.classList.add('cross-svg');
-      const l1 = document.createElementNS('http://www.w3.org/2000/svg','line');
-      l1.setAttribute('x1','4'); l1.setAttribute('y1','4');
-      l1.setAttribute('x2','20'); l1.setAttribute('y2','20');
-      const l2 = document.createElementNS('http://www.w3.org/2000/svg','line');
-      l2.setAttribute('x1','20'); l2.setAttribute('y1','4');
-      l2.setAttribute('x2','4'); l2.setAttribute('y2','20');
-      crossSVG.appendChild(l1); crossSVG.appendChild(l2);
-      cell.appendChild(crossSVG);
+      if (cfg.mode === 'count') {
+        const ct = document.createElement('span');
+        ct.className = 'day-count';
+        ct.textContent = valOf(marked[k]) || '';
+        cell.appendChild(ct);
+      } else {
+        const crossSVG = document.createElementNS('http://www.w3.org/2000/svg','svg');
+        crossSVG.setAttribute('viewBox','0 0 24 24');
+        crossSVG.setAttribute('fill','none');
+        crossSVG.classList.add('cross-svg');
+        const l1 = document.createElementNS('http://www.w3.org/2000/svg','line');
+        l1.setAttribute('x1','4'); l1.setAttribute('y1','4');
+        l1.setAttribute('x2','20'); l1.setAttribute('y2','20');
+        const l2 = document.createElementNS('http://www.w3.org/2000/svg','line');
+        l2.setAttribute('x1','20'); l2.setAttribute('y1','4');
+        l2.setAttribute('x2','4'); l2.setAttribute('y2','20');
+        crossSVG.appendChild(l1); crossSVG.appendChild(l2);
+        cell.appendChild(crossSVG);
+      }
 
       if (!isFuture) {
         cell.addEventListener('click', () => {
-          marked[k] = !marked[k];
-          if (!marked[k]) delete marked[k];
+          if (cfg.mode === 'count') {
+            const curV = valOf(marked[k]);
+            const input = window.prompt(`Customers closed on ${MONTHS[state.viewM]} ${d}:`, curV || '');
+            if (input === null) return; // cancelled
+            const n = parseInt(input, 10);
+            if (!n || n < 0) delete marked[k];
+            else marked[k] = n;
+          } else {
+            marked[k] = !marked[k];
+            if (!marked[k]) delete marked[k];
+          }
           save();
           render();
         });
