@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Streak — Healthy Eating</title>
+<title>Streak — Gym Days</title>
 <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Serif+Display&display=swap" rel="stylesheet">
 <style>
   :root {
@@ -61,7 +61,7 @@
   /* ── stats ── */
   .stats {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, 1fr);
     gap: 8px;
     margin-bottom: 1.75rem;
   }
@@ -76,7 +76,7 @@
 
   .stat-num {
     font-family: 'DM Serif Display', serif;
-    font-size: 30px;
+    font-size: 26px;
     color: var(--ink);
     line-height: 1;
   }
@@ -217,7 +217,7 @@
 
   <div class="top">
     <div class="app-name">Streak.</div>
-    <div class="app-sub">Healthy Eating</div>
+    <div class="app-sub">Gym Days</div>
   </div>
 
   <div class="stats">
@@ -232,6 +232,10 @@
     <div class="stat">
       <div class="stat-num" id="month-ct">0</div>
       <div class="stat-label">This month</div>
+    </div>
+    <div class="stat">
+      <div class="stat-num" id="total-ct">0</div>
+      <div class="stat-label">Total</div>
     </div>
   </div>
 
@@ -326,9 +330,11 @@ function render() {
   }
 
   const { cur, best } = calcStreaks();
+  const total = Object.keys(marked).filter(k => marked[k]).length;
   document.getElementById('cur-streak').textContent = cur;
   document.getElementById('best-streak').textContent = best;
   document.getElementById('month-ct').textContent = monthCt;
+  document.getElementById('total-ct').textContent = total;
 
   const grid = document.getElementById('cal-grid');
   grid.innerHTML = '';
